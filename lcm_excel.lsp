@@ -55,12 +55,17 @@
 )
 
 ;;; Последняя заполненная строка столбца (шаблон книги).
-(defun lcm:xl-last-row (sheet col / r last)
-  (setq r 4 last 3)
-  (while (and (<= r 2000) (not (lcm:xl-empty-p (lcm:xl-cell sheet r col))))
-    (setq last r r (1+ r))
+;;; Последняя заполненная строка первой таблицы (учитывает вторую таблицу ниже).
+(defun lcm:xl-last-row (sheet / ur row cnt)
+  (setq ur (vl-catch-all-apply 'vlax-get (list sheet 'UsedRange)))
+  (if (vl-catch-all-error-p ur)
+    3
+    (progn
+      (setq row (vlax-get ur 'Row))
+      (setq cnt (vlax-get (vlax-get ur 'Rows) 'Count))
+      (max 3 (+ row cnt -1))
+    )
   )
-  last
 )
 
 ;;; Точка из того, что вернул vla-getboundingbox: вариант или safearray.
@@ -381,7 +386,7 @@
   ;; ---- значения dX / dY / D остаются пустыми и заполняются по совпадению
   (if (> start 1)
     (progn
-      (setq last-row (lcm:xl-last-row sheet 1))
+      (setq last-row (lcm:xl-last-row sheet))
       (if (>= last-row 4)
         (progn
           (vl-catch-all-apply 'vlax-invoke
@@ -412,24 +417,28 @@
     ;; шаблон: марка уже стоит в столбце A, ищем её в таблице чертежа
     (while (<= row (+ 3 n))
       (setq mark (strcase (lcm:xl-trim (lcm:xl-text-of sheet row start))))
-      (setq hit (assoc mark marks))
-      (if hit
+      (if (/= mark "")
         (progn
-          (setq x (nth 1 hit) y (nth 2 hit))
-          (setq matched (1+ matched))
-          (lcm:xl-set (lcm:xl-cell sheet row (1+ start)) (if x x "-"))
-          (lcm:xl-set (lcm:xl-cell sheet row (+ start 2)) (if y y "-"))
-          (if (and x y)
-            (lcm:xl-set (lcm:xl-cell sheet row (+ start 3))
-              (strcat "=(" (nth 1 letters) (itoa row) "^2+"
-                      (nth 2 letters) (itoa row) "^2)^(1/2)"))
-            (lcm:xl-set (lcm:xl-cell sheet row (+ start 3)) "-")
+          (setq hit (assoc mark marks))
+          (if hit
+            (progn
+              (setq x (nth 1 hit) y (nth 2 hit))
+              (setq matched (1+ matched))
+              (lcm:xl-set (lcm:xl-cell sheet row (1+ start)) (if x x "-"))
+              (lcm:xl-set (lcm:xl-cell sheet row (+ start 2)) (if y y "-"))
+              (if (and x y)
+                (lcm:xl-set (lcm:xl-cell sheet row (+ start 3))
+                  (strcat "=(" (nth 1 letters) (itoa row) "^2+"
+                          (nth 2 letters) (itoa row) "^2)^(1/2)"))
+                (lcm:xl-set (lcm:xl-cell sheet row (+ start 3)) "-")
+              )
+            )
+            (progn
+              (lcm:xl-set (lcm:xl-cell sheet row (1+ start)) "-")
+              (lcm:xl-set (lcm:xl-cell sheet row (+ start 2)) "-")
+              (lcm:xl-set (lcm:xl-cell sheet row (+ start 3)) "-")
+            )
           )
-        )
-        (progn
-          (lcm:xl-set (lcm:xl-cell sheet row (1+ start)) "-")
-          (lcm:xl-set (lcm:xl-cell sheet row (+ start 2)) "-")
-          (lcm:xl-set (lcm:xl-cell sheet row (+ start 3)) "-")
         )
       )
       (setq row (1+ row))
