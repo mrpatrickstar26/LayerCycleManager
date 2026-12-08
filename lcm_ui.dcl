@@ -223,3 +223,19 @@ lcm_main_dlg : dialog {
     }
   }
 }
+
+lcm_export_dlg : dialog {
+  label = "Экспорт ведомости в Excel";
+  : column {
+    : text { label = "Файл книги Excel:"; }
+    : row {
+      : edit_box { key = "xlsx_path"; edit_width = 52; }
+      : button { key = "browse"; label = "Обзор..."; }
+    }
+    : text { label = "Файла нет — создадим. Блок добавится справа от готовых."; }
+    : row {
+      : button { key = "accept"; label = "ОК"; is_default = true; }
+      : button { key = "cancel"; label = "Отмена"; is_cancel = true; }
+    }
+  }
+}

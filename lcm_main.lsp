@@ -12,7 +12,7 @@
 ;;; Global program variables
 ;;; ------------------------------------------------------------
 
-(setq lcm:version "1.2.0")
+(setq lcm:version "1.3.0")
 
 ;;; Debug mode:
 ;;; T   - show module loading messages
@@ -109,6 +109,9 @@
 
   ;; Deviation statement table: LCMDEV
   (lcm:load-module "lcm_table.lsp")
+
+  ;; Export of the deviation statement to Excel: LCMEXPORT
+  (lcm:load-module "lcm_excel.lsp")
 
   (princ)
 )
