@@ -163,12 +163,13 @@
 )
 
 ;;; ƒописать .xlsx, если расширение не указано.
-(defun lcm:xl-normalize-path (path / low)
-  (setq low (strcase path))
-  (if (and (> (strlen low) 4)
-           (= (substr low (- (strlen low) 4)) ".xlsx"))
-    path
-    (strcat path ".xlsx")
+;;; strcase в AutoLISP делает буквы ЅќЋ№Ў»ћ», поэтому сравниваем с .XLSX
+(defun lcm:xl-normalize-path (path / p tail)
+  (setq p (vl-string-trim " \t" path))
+  (setq tail (strcase (substr p (max 1 (- (strlen p) 4)))))
+  (if (= tail ".XLSX")
+    p
+    (strcat p ".xlsx")
   )
 )
 
@@ -213,7 +214,7 @@
       wb)
     (t
       (lcm:xl-log "  -> файла нет, нова€ книга не создаЄтс€")
-      (error (strcat "файл не найден: " path " Ч выберите существующую книгу")))
+      (vl-exit-with-error (strcat "файл не найден: " path " Ч выберите существующую книгу")))
   )
 )
 
@@ -308,7 +309,7 @@
                                      h-marks h-title h1 h2 h3 e-marks e-title e1 e2 e3)
   (setq app (lcm:xl-app))
   (if (not app)
-    (error "не удалось запустить Excel Ч проверьте, что он установлен")
+    (vl-exit-with-error "не удалось запустить Excel Ч проверьте, что он установлен")
   )
   (vlax-put app 'ScreenUpdating :vlax-false)
   (vlax-put app 'DisplayAlerts :vlax-false)
@@ -317,7 +318,7 @@
   (setq sheet (vlax-get wb 'ActiveSheet))
   (setq start (lcm:xl-slot sheet))
   (if (not start)
-    (error "в книге нет свободного места справа Ч освободите столбцы")
+    (vl-exit-with-error "в книге нет свободного места справа Ч освободите столбцы")
   )
   (setq letters (mapcar 'lcm:xl-col-letter
                         (list start (1+ start) (+ start 2) (+ start 3))))
@@ -430,7 +431,10 @@
           (vl-catch-all-apply 'vlax-put (list lcm:xl-app-obj 'DisplayAlerts :vlax-true))
         )
       )
-      (lcm:xl-msg (strcat "ошибка экспорта: " (vl-catch-all-error-message res)))
+      (lcm:xl-msg (strcat "ошибка экспорта: "
+                          (if (vl-catch-all-error-message res)
+                            (vl-catch-all-error-message res)
+                            "не удалось выполнить запись в Excel")))
       nil)
     (progn
       (lcm:xl-msg (strcat "блок " (car res) " записан в " path))
