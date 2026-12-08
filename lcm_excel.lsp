@@ -49,6 +49,20 @@
   (if f (progn (write-line text f) (close f)))
 )
 
+;;;  ра€ строки без пробелов.
+(defun lcm:xl-trim (s)
+  (if s (vl-string-trim " \t" s) "")
+)
+
+;;; ѕоследн€€ заполненна€ строка столбца (шаблон книги).
+(defun lcm:xl-last-row (sheet col / r last)
+  (setq r 4 last 3)
+  (while (and (<= r 2000) (not (lcm:xl-empty-p (lcm:xl-cell sheet r col))))
+    (setq last r r (1+ r))
+  )
+  last
+)
+
 ;;; “очка из того, что вернул vla-getboundingbox: вариант или safearray.
 (defun lcm:xl-point (v)
   (cond
@@ -306,7 +320,8 @@
 ;;; --------------------------------------------------------------- экспорт
 (defun lcm:xl-export-inner (path data / app books wb sheet start letters fnt
                                      rows n row rec mark mark-num x y rng brd
-                                     h-marks h-title h1 h2 h3 e-marks e-title e1 e2 e3)
+                                     h-marks h-title h1 h2 h3 e-marks e-title e1 e2 e3
+                                     template last-row marks hit matched)
   (setq app (lcm:xl-app))
   (if (not app)
     (vl-exit-with-error "не удалось запустить Excel Ч проверьте, что он установлен")
@@ -324,6 +339,7 @@
                         (list start (1+ start) (+ start 2) (+ start 3))))
   (setq rows (nth 6 data))
   (setq n (length rows))
+  (setq template nil)
 
   ;; шапка: если в книге есть первый блок Ч копируем подписи из него.
   ;; „ерез AutoLISP греческие буквы не проход€т (строки в ANSI), а Copy
@@ -361,21 +377,79 @@
   (lcm:xl-merge sheet 1 (1+ start) 1 (+ start 3))
   (lcm:xl-merge sheet 2 (1+ start) 2 (+ start 3))
 
+  ;; ---- шаблон: копируем из левого блока список марок (столбец A) и форматы,
+  ;; ---- значени€ dX / dY / D остаютс€ пустыми и заполн€ютс€ по совпадению
+  (if (> start 1)
+    (progn
+      (setq last-row (lcm:xl-last-row sheet 1))
+      (if (>= last-row 4)
+        (progn
+          (vl-catch-all-apply 'vlax-invoke
+            (list (lcm:xl-range sheet 4 1 last-row 1)
+                  'Copy (lcm:xl-range sheet 4 start last-row start)))
+          (vl-catch-all-apply 'vlax-invoke (list (lcm:xl-cell sheet 4 2) 'Copy))
+          (vl-catch-all-apply 'vlax-invoke
+            (list (lcm:xl-range sheet 4 (1+ start) last-row (+ start 3))
+                  'PasteSpecial -4122))
+          (vl-catch-all-apply 'vlax-put (list app 'CutCopyMode :vlax-false))
+          (setq template T)
+          (setq n (- last-row 3))
+        )
+      )
+    )
+  )
+
+  ;; карта марок из чертежа: ("ћј– ј" x y)
+  (setq marks (mapcar
+                '(lambda (rec)
+                   (list (strcase (lcm:xl-trim (nth 0 rec))) (nth 1 rec) (nth 2 rec)))
+                rows))
+  (setq matched 0)
+
   ;; данные
   (setq row 4)
-  (foreach rec rows
-    (setq mark (nth 0 rec) x (nth 1 rec) y (nth 2 rec))
-    (setq mark-num (lcm:xl-num mark))
-    (lcm:xl-set (lcm:xl-cell sheet row start) (if mark-num mark-num mark))
-    (lcm:xl-set (lcm:xl-cell sheet row (1+ start)) (if x x "-"))
-    (lcm:xl-set (lcm:xl-cell sheet row (+ start 2)) (if y y "-"))
-    (if (and x y)
-      (lcm:xl-set (lcm:xl-cell sheet row (+ start 3))
-        (strcat "=(" (nth 1 letters) (itoa row) "^2+"
-                (nth 2 letters) (itoa row) "^2)^(1/2)"))
-      (lcm:xl-set (lcm:xl-cell sheet row (+ start 3)) "-")
+  (if template
+    ;; шаблон: марка уже стоит в столбце A, ищем еЄ в таблице чертежа
+    (while (<= row (+ 3 n))
+      (setq mark (strcase (lcm:xl-trim (lcm:xl-text-of sheet row start))))
+      (setq hit (assoc mark marks))
+      (if hit
+        (progn
+          (setq x (nth 1 hit) y (nth 2 hit))
+          (setq matched (1+ matched))
+          (lcm:xl-set (lcm:xl-cell sheet row (1+ start)) (if x x "-"))
+          (lcm:xl-set (lcm:xl-cell sheet row (+ start 2)) (if y y "-"))
+          (if (and x y)
+            (lcm:xl-set (lcm:xl-cell sheet row (+ start 3))
+              (strcat "=(" (nth 1 letters) (itoa row) "^2+"
+                      (nth 2 letters) (itoa row) "^2)^(1/2)"))
+            (lcm:xl-set (lcm:xl-cell sheet row (+ start 3)) "-")
+          )
+        )
+        (progn
+          (lcm:xl-set (lcm:xl-cell sheet row (1+ start)) "-")
+          (lcm:xl-set (lcm:xl-cell sheet row (+ start 2)) "-")
+          (lcm:xl-set (lcm:xl-cell sheet row (+ start 3)) "-")
+        )
+      )
+      (setq row (1+ row))
     )
-    (setq row (1+ row))
+    ;; без шаблона (пуста€ книга): марки и значени€ из чертежа подр€д
+    (foreach rec rows
+      (setq mark (nth 0 rec) x (nth 1 rec) y (nth 2 rec))
+      (setq mark-num (lcm:xl-num mark))
+      (lcm:xl-set (lcm:xl-cell sheet row start) (if mark-num mark-num mark))
+      (lcm:xl-set (lcm:xl-cell sheet row (1+ start)) (if x x "-"))
+      (lcm:xl-set (lcm:xl-cell sheet row (+ start 2)) (if y y "-"))
+      (if (and x y)
+        (lcm:xl-set (lcm:xl-cell sheet row (+ start 3))
+          (strcat "=(" (nth 1 letters) (itoa row) "^2+"
+                  (nth 2 letters) (itoa row) "^2)^(1/2)"))
+        (lcm:xl-set (lcm:xl-cell sheet row (+ start 3)) "-")
+      )
+      (setq matched (1+ matched))
+      (setq row (1+ row))
+    )
   )
 
   ;; оформление: шапка жирна€, по центру, тонкие рамки
@@ -417,7 +491,7 @@
   (vlax-invoke wb 'Save)
   (vlax-put app 'ScreenUpdating :vlax-true)
   (vlax-put app 'DisplayAlerts :vlax-true)
-  (list (strcat (car letters) "1:" (nth 3 letters) (itoa (+ 3 n))) start n)
+  (list (strcat (car letters) "1:" (nth 3 letters) (itoa (+ 3 n))) start n matched)
 )
 
 (defun lcm:xl-export (path data / res)
@@ -437,7 +511,9 @@
                             "не удалось выполнить запись в Excel")))
       nil)
     (progn
-      (lcm:xl-msg (strcat "блок " (car res) " записан в " path))
+      (lcm:xl-msg (strcat "блок " (car res) " записан в " path
+                          ": строк " (itoa (nth 2 res))
+                          ", заполнено " (itoa (nth 3 res))))
       res)
   )
 )
