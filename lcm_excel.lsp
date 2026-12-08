@@ -43,6 +43,12 @@
 )
 
 ;;; ------------------------------------------------------------ таблица DWG
+;;; Строка в журнал %TEMP%\lcm_xlsx.log (для разбора, что выбрано в диалоге).
+(defun lcm:xl-log (text / f)
+  (setq f (open (strcat (getenv "TEMP") "\\lcm_xlsx.log") "a"))
+  (if f (progn (write-line text f) (close f)))
+)
+
 ;;; Точка из того, что вернул vla-getboundingbox: вариант или safearray.
 (defun lcm:xl-point (v)
   (cond
@@ -184,26 +190,30 @@
   )
 )
 
-(defun lcm:xl-book (app path / books b found wb)
+(defun lcm:xl-book (app path / books b found)
   (setq books (vlax-get app 'Workbooks))
+  (lcm:xl-log (strcat "path=" path " | findfile=" (if (findfile path) (findfile path) "NIL")))
   (vlax-for b books
     (if (and (not found)
-             (vl-catch-all-error-p
-               (vl-catch-all-apply 'vlax-get (list b 'FullName))))
-      nil
-      (if (and (not found)
-               (equal (strcase (vlax-get b 'FullName)) (strcase path)))
-        (setq found b)
-      )
+             (not (vl-catch-all-error-p
+                    (vl-catch-all-apply 'vlax-get (list b 'FullName))))
+             (equal (strcase (vlax-get b 'FullName)) (strcase path)))
+      (setq found b)
     )
   )
   (cond
-    (found found)
-    ((findfile path) (vlax-invoke books 'Open path))
-    (t
-      (setq wb (vlax-invoke books 'Add))
-      (vlax-invoke wb 'SaveAs path 51)   ; 51 = xlOpenXMLWorkbook (.xlsx)
+    (found
+      (lcm:xl-log "  -> уже открыта в Excel")
+      found)
+    ((findfile path)
+      (lcm:xl-log "  -> открываем существующую")
+      (setq wb (vlax-invoke books 'Open path))
+      (lcm:xl-log (strcat "  -> открыта: "
+                          (vl-catch-all-apply 'vlax-get (list wb 'FullName))))
       wb)
+    (t
+      (lcm:xl-log "  -> файла нет, новая книга не создаётся")
+      (error (strcat "файл не найден: " path " — выберите существующую книгу")))
   )
 )
 
