@@ -322,6 +322,21 @@
   (vl-catch-all-apply 'vlax-invoke (list rng 'UnMerge))
 )
 
+;;; Тонкие рамки по всем краям диапазона (7..12 — левая, верх, низ, правая, внутри).
+(defun lcm:xl-borders (rng / i brd)
+  (setq i 7)
+  (while (<= i 12)
+    (setq brd (vl-catch-all-apply 'vlax-get-property (list rng 'Borders i)))
+    (if (not (vl-catch-all-error-p brd))
+      (progn
+        (vl-catch-all-apply 'vlax-put (list brd 'LineStyle 1))
+        (vl-catch-all-apply 'vlax-put (list brd 'Weight 2))
+      )
+    )
+    (setq i (1+ i))
+  )
+)
+
 ;;; --------------------------------------------------------------- экспорт
 (defun lcm:xl-export-inner (path data / app books wb sheet start letters fnt
                                      rows n row rec mark mark-num x y rng brd
@@ -356,15 +371,8 @@
       (lcm:xl-unmerge sheet 1 (1+ start) 1 (+ start 3))
       (lcm:xl-unmerge sheet 2 (1+ start) 2 (+ start 3))
       (vl-catch-all-apply 'vlax-invoke
-        (list (lcm:xl-cell sheet 1 1) 'Copy (lcm:xl-cell sheet 1 start)))
-      (vl-catch-all-apply 'vlax-invoke
-        (list (lcm:xl-cell sheet 1 2) 'Copy (lcm:xl-cell sheet 1 (1+ start))))
-      (vl-catch-all-apply 'vlax-invoke
-        (list (lcm:xl-cell sheet 3 2) 'Copy (lcm:xl-cell sheet 3 (1+ start))))
-      (vl-catch-all-apply 'vlax-invoke
-        (list (lcm:xl-cell sheet 3 3) 'Copy (lcm:xl-cell sheet 3 (+ start 2))))
-      (vl-catch-all-apply 'vlax-invoke
-        (list (lcm:xl-cell sheet 3 4) 'Copy (lcm:xl-cell sheet 3 (+ start 3))))
+        (list (lcm:xl-range sheet 1 1 3 4)
+              'Copy (lcm:xl-range sheet 1 start 3 (+ start 3))))
     )
     (progn
       (lcm:xl-set (lcm:xl-cell sheet 1 start) (lcm:xl-plain (nth 0 data)))
@@ -469,9 +477,7 @@
   (vlax-put fnt 'Bold :vlax-true)
   (vlax-put rng 'HorizontalAlignment -4108)
   (vlax-put rng 'VerticalAlignment -4108)
-  (setq brd (vlax-get rng 'Borders))
-  (vlax-put brd 'LineStyle 1)
-  (vlax-put brd 'Weight 2)
+  (lcm:xl-borders rng)
 
   (if (> n 0)
     (progn
