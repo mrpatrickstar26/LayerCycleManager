@@ -25,6 +25,7 @@
  *   node tools/last_session.cjs --stream none        # разговор про харнесс: снимок не пишем
  *   node tools/last_session.cjs --stdout              # только показать, не писать
  *   node tools/last_session.cjs --session <id>        # конкретная сессия
+ *   node tools/last_session.cjs --limit 5 --full      # целиком, без обрезки сообщений
  *
  * Зависимостей нет: zstd распаковывается встроенным модулем zlib (Node 22.15+).
  */
@@ -93,13 +94,14 @@ function detectStream(events) {
 // ---------------------------------------------------------------- аргументы
 
 function parseArgs(argv) {
-  const args = { limit: DEFAULT_LIMIT, out: null, stdout: false, session: null, stream: 'auto' };
+  const args = { limit: DEFAULT_LIMIT, out: null, stdout: false, session: null, stream: 'auto', full: false };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === '--stdout') args.stdout = true;
     else if (a === '--limit') args.limit = Number(argv[++i]) || DEFAULT_LIMIT;
     else if (a === '--out') args.out = path.resolve(argv[++i]);
     else if (a === '--session') args.session = argv[++i];
+    else if (a === '--full') args.full = true;
     else if (a === '--stream') {
       const value = String(argv[++i] || '').toLowerCase();
       args.stream = ['work', 'autocad', 'none'].includes(value) ? value : 'auto';
@@ -254,7 +256,7 @@ function gitInfo() {
   }
 }
 
-function render(session, messages, limit, streamKey, detection) {
+function render(session, messages, limit, streamKey, detection, full) {
   const header = session.header || {};
   const events = session.events || [];
   const turns = events.filter((e) => e.type === 'turn/end').length;
@@ -285,11 +287,11 @@ function render(session, messages, limit, streamKey, detection) {
   if (git) lines.push(`| Ветка / коммит | \`${git.branch}\` / \`${git.sha}\` |`);
   lines.push(`| Снимок сделан | ${fmtTime(Date.now())} |`);
   lines.push('');
-  lines.push(`## Последние ${tail.length} ${plural(tail.length)}`);
+  lines.push(`## Последние ${tail.length} ${plural(tail.length)}${full ? ' (полностью)' : ''}`);
   lines.push('');
   tail.forEach((m, index) => {
     const who = m.role === 'user' ? 'Вы' : 'Ответ';
-    const limitChars = m.role === 'user' ? USER_CUT : ASSIST_CUT;
+    const limitChars = full ? Infinity : (m.role === 'user' ? USER_CUT : ASSIST_CUT);
     lines.push(`### ${index + 1}. ${who} — ${fmtTime(m.time)}`);
     lines.push('');
     for (const line of cut(m.text, limitChars).split('\n')) lines.push(line ? '> ' + line : '>');
@@ -354,7 +356,7 @@ function main() {
   const info = STREAMS[streamKey];
   const target = args.out ? path.resolve(args.out) : path.join(PROJECT_ROOT, 'docs', info.file);
   const out = render({ id: picked.file.id, header: picked.header, events: picked.events },
-    messages, args.limit, streamKey, detection);
+    messages, args.limit, streamKey, detection, args.full);
 
   if (args.stdout) {
     process.stdout.write(out);
