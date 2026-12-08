@@ -43,6 +43,15 @@
 )
 
 ;;; ------------------------------------------------------------ таблица DWG
+;;; “очка из того, что вернул vla-getboundingbox: вариант или safearray.
+(defun lcm:xl-point (v)
+  (cond
+    ((= (type v) 'VARIANT) (vlax-safearray->list (vlax-variant-value v)))
+    ((= (type v) 'SAFEARRAY) (vlax-safearray->list v))
+    (T nil)
+  )
+)
+
 ;;; —ама€ права€ таблица на слое ведомости (последн€€ построенна€).
 (defun lcm:xl-table-pick (/ ss i ent obj mn mx x best best-x)
   (setq ss (ssget "_X" '((0 . "ACAD_TABLE") (8 . "LCM_¬≈ƒќћќ—“№"))))
@@ -55,10 +64,14 @@
         (if (not (vl-catch-all-error-p
                    (vl-catch-all-apply 'vla-getboundingbox (list obj 'mn 'mx))))
           (progn
-            (setq mn (vlax-safearray->list (vlax-variant-value mn)))
-            (setq x (car mn))
-            (if (or (null best-x) (> x best-x))
-              (setq best-x x best ent)
+            (setq mn (lcm:xl-point mn))
+            (if mn
+              (progn
+                (setq x (car mn))
+                (if (or (null best-x) (> x best-x))
+                  (setq best-x x best ent)
+                )
+              )
             )
           )
         )
@@ -195,11 +208,11 @@
 )
 
 (defun lcm:xl-cell (sheet row col)
-  (vlax-invoke (vlax-get sheet 'Cells) 'Item row col)
+  (lcm:xl-unwrap (vlax-get-property (vlax-get sheet 'Cells) 'Item row col))
 )
 
 (defun lcm:xl-empty-p (cell / v)
-  (setq v (vl-catch-all-apply 'vlax-get (list cell 'Text)))
+  (setq v (lcm:xl-unwrap (vl-catch-all-apply 'vlax-get (list cell 'Text))))
   (if (vl-catch-all-error-p v)
     T
     (or (null v) (equal v "") (equal v " "))
@@ -230,7 +243,7 @@
 (defun lcm:xl-range (sheet r1 c1 r2 c2 / a b)
   (setq a (strcat (lcm:xl-col-letter c1) (itoa r1)))
   (setq b (strcat (lcm:xl-col-letter c2) (itoa r2)))
-  (vlax-invoke sheet 'Range (strcat a ":" b))
+  (lcm:xl-unwrap (vlax-get-property sheet 'Range (strcat a ":" b)))
 )
 
 (defun lcm:xl-merge (sheet r1 c1 r2 c2 / rng)
@@ -239,9 +252,50 @@
   (vl-catch-all-apply 'vlax-invoke (list rng 'Merge))
 )
 
+;;; –азвернуть variant в значение (свойства Excel иногда приход€т обЄрнутыми).
+(defun lcm:xl-unwrap (v)
+  (if (= (type v) 'VARIANT)
+    (vl-catch-all-apply 'vlax-variant-value (list v))
+    v)
+)
+
+;;; ‘ормат числа: сначала обычный NumberFormat, при отказе Ч локальный
+;;; (на русской Windows Excel принимает только NumberFormatLocal с зап€той).
+(defun lcm:xl-numfmt (rng fmt local / r)
+  (setq r (vl-catch-all-apply 'vlax-put (list rng 'NumberFormat fmt)))
+  (if (vl-catch-all-error-p r)
+    (vl-catch-all-apply 'vlax-put (list rng 'NumberFormatLocal local))
+    r)
+)
+
+;;; “екст €чейки Excel (пуста€ строка, если пусто или ошибка).
+(defun lcm:xl-text-of (sheet row col / v)
+  (setq v (vl-catch-all-apply 'vlax-get (list (lcm:xl-cell sheet row col) 'Text)))
+  (if (or (vl-catch-all-error-p v) (null v))
+    ""
+    (lcm:xl-unwrap v)
+  )
+)
+
+;;; ”брать escape-коды AutoCAD (\U+03A3 -> ничего) Ч запасной путь дл€ пустой книги.
+(defun lcm:xl-plain (s / p)
+  (setq s (vl-string-subst "Sum" "\U+03A3\U+0394" s))
+  (while (setq p (vl-string-search "\U+" s))
+    (setq s (strcat (substr s 1 p) (substr s (+ p 8))))
+  )
+  s
+)
+
+;;; —н€ть объединение (не ошибка, если его не было).
+(defun lcm:xl-unmerge (sheet r1 c1 r2 c2 / rng)
+  (setq rng (lcm:xl-range sheet r1 c1 r2 c2))
+  (vl-catch-all-apply 'vlax-invoke (list rng 'UnMerge))
+)
+
 ;;; --------------------------------------------------------------- экспорт
 (defun lcm:xl-export-inner (path data / app books wb sheet start letters fnt
-                                     rows n row rec mark mark-num x y rng brd)
+                                     rows n row rec mark mark-num x y rng brd
+                                     h-marks h-title h1 h2 h3 e-marks e-title e1 e2 e3)
   (setq app (lcm:xl-app))
   (if (not app)
     (error "не удалось запустить Excel Ч проверьте, что он установлен")
@@ -260,13 +314,36 @@
   (setq rows (nth 6 data))
   (setq n (length rows))
 
-  ;; шапка
-  (lcm:xl-set (lcm:xl-cell sheet 1 start) (nth 0 data))
-  (lcm:xl-set (lcm:xl-cell sheet 1 (1+ start)) (nth 1 data))
+  ;; шапка: если в книге есть первый блок Ч копируем подписи из него.
+  ;; „ерез AutoLISP греческие буквы не проход€т (строки в ANSI), а Copy
+  ;; переносит их как есть, вместе с оформлением.
+  (if (> start 1)
+    (progn
+      ;; в готовых книгах пустые блоки уже объединены Ч снимаем, иначе Copy не сработает
+      (lcm:xl-unmerge sheet 1 start 3 start)
+      (lcm:xl-unmerge sheet 1 (1+ start) 1 (+ start 3))
+      (lcm:xl-unmerge sheet 2 (1+ start) 2 (+ start 3))
+      (vl-catch-all-apply 'vlax-invoke
+        (list (lcm:xl-cell sheet 1 1) 'Copy (lcm:xl-cell sheet 1 start)))
+      (vl-catch-all-apply 'vlax-invoke
+        (list (lcm:xl-cell sheet 1 2) 'Copy (lcm:xl-cell sheet 1 (1+ start))))
+      (vl-catch-all-apply 'vlax-invoke
+        (list (lcm:xl-cell sheet 3 2) 'Copy (lcm:xl-cell sheet 3 (1+ start))))
+      (vl-catch-all-apply 'vlax-invoke
+        (list (lcm:xl-cell sheet 3 3) 'Copy (lcm:xl-cell sheet 3 (+ start 2))))
+      (vl-catch-all-apply 'vlax-invoke
+        (list (lcm:xl-cell sheet 3 4) 'Copy (lcm:xl-cell sheet 3 (+ start 3))))
+    )
+    (progn
+      (lcm:xl-set (lcm:xl-cell sheet 1 start) (lcm:xl-plain (nth 0 data)))
+      (lcm:xl-set (lcm:xl-cell sheet 1 (1+ start)) (lcm:xl-plain (nth 1 data)))
+      (lcm:xl-set (lcm:xl-cell sheet 3 (1+ start)) (lcm:xl-plain (nth 3 data)))
+      (lcm:xl-set (lcm:xl-cell sheet 3 (+ start 2)) (lcm:xl-plain (nth 4 data)))
+      (lcm:xl-set (lcm:xl-cell sheet 3 (+ start 3)) (lcm:xl-plain (nth 5 data)))
+    )
+  )
+  ;; подпись цикла Ч кириллица, проходит как есть
   (lcm:xl-set (lcm:xl-cell sheet 2 (1+ start)) (nth 2 data))
-  (lcm:xl-set (lcm:xl-cell sheet 3 (1+ start)) (nth 3 data))
-  (lcm:xl-set (lcm:xl-cell sheet 3 (+ start 2)) (nth 4 data))
-  (lcm:xl-set (lcm:xl-cell sheet 3 (+ start 3)) (nth 5 data))
 
   ;; объединени€ как в готовых блоках книги
   (lcm:xl-merge sheet 1 start 3 start)
@@ -281,9 +358,12 @@
     (lcm:xl-set (lcm:xl-cell sheet row start) (if mark-num mark-num mark))
     (lcm:xl-set (lcm:xl-cell sheet row (1+ start)) (if x x "-"))
     (lcm:xl-set (lcm:xl-cell sheet row (+ start 2)) (if y y "-"))
-    (lcm:xl-set (lcm:xl-cell sheet row (+ start 3))
-      (strcat "=(" (nth 1 letters) (itoa row) "*" (nth 1 letters) (itoa row)
-              "+" (nth 2 letters) (itoa row) "*" (nth 2 letters) (itoa row) ")^0.5"))
+    (if (and x y)
+      (lcm:xl-set (lcm:xl-cell sheet row (+ start 3))
+        (strcat "=(" (nth 1 letters) (itoa row) "^2+"
+                (nth 2 letters) (itoa row) "^2)^(1/2)"))
+      (lcm:xl-set (lcm:xl-cell sheet row (+ start 3)) "-")
+    )
     (setq row (1+ row))
   )
 
@@ -301,26 +381,26 @@
 
   (if (> n 0)
     (progn
-      (setq rng (lcm:xl-range sheet 4 start (+ 3 n) (+ start 3)))
-      (setq fnt (vlax-get rng 'Font))
-      (vlax-put fnt 'Name "Times New Roman")
-      (vlax-put fnt 'Size 10)
-      (vlax-put fnt 'Bold :vlax-false)
-      (vlax-put rng 'HorizontalAlignment -4108)
-      (vlax-put rng 'VerticalAlignment -4108)
-      (setq brd (vlax-get rng 'Borders))
-      (vlax-put brd 'LineStyle 1)
-      (vlax-put brd 'Weight 2)
-      (setq rng (lcm:xl-range sheet 4 start (+ 3 n) start))
-      (vlax-put (vlax-get rng 'Font) 'Bold :vlax-true)
-      (vlax-put (lcm:xl-range sheet 4 (1+ start) (+ 3 n) (+ start 2)) 'NumberFormat "0.0")
-      (vlax-put (lcm:xl-range sheet 4 (+ start 3) (+ 3 n) (+ start 3)) 'NumberFormat "0")
+      ;; оформление данных берЄм из первого блока: марки Ч из A4,
+      ;; числа Ч из B4 (шрифт, рамки, выравнивание). —войства Font
+      ;; через ActiveX из AutoLISP не примен€ютс€, а Copy + PasteSpecial
+      ;; форматов работает.
+      (vl-catch-all-apply 'vlax-invoke (list (lcm:xl-cell sheet 4 1) 'Copy))
+      (vl-catch-all-apply 'vlax-invoke
+        (list (lcm:xl-range sheet 4 start (+ 3 n) start) 'PasteSpecial -4122))
+      (vl-catch-all-apply 'vlax-invoke (list (lcm:xl-cell sheet 4 2) 'Copy))
+      (vl-catch-all-apply 'vlax-invoke
+        (list (lcm:xl-range sheet 4 (1+ start) (+ 3 n) (+ start 3)) 'PasteSpecial -4122))
+      (vl-catch-all-apply 'vlax-put (list app 'CutCopyMode :vlax-false))
+      ;; форматы чисел
+      (lcm:xl-numfmt (lcm:xl-range sheet 4 (1+ start) (+ 3 n) (+ start 2)) "0.0" "0,0")
+      (lcm:xl-numfmt (lcm:xl-range sheet 4 (+ start 3) (+ 3 n) (+ start 3)) "0" "0")
     )
   )
 
   ;; ширины как в первом блоке
   (foreach col letters
-    (vlax-put (vlax-invoke sheet 'Columns col) 'ColumnWidth 13.0)
+    (vlax-put (vlax-get-property sheet 'Range (strcat col ":" col)) 'ColumnWidth 13.0)
   )
 
   (vlax-invoke wb 'Save)
