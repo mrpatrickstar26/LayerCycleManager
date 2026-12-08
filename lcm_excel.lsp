@@ -128,7 +128,7 @@
 
 ;;; ------------------------------------------------------------ диалог пути
 (defun lcm:xl-browse (/ p)
-  (setq p (getfiled " уда сохранить ведомость" (get_tile "xlsx_path") "xlsx" 1))
+  (setq p (getfiled " нига Excel дл€ ведомости" (get_tile "xlsx_path") "xlsx" 0))
   (if p (set_tile "xlsx_path" p))
 )
 

@@ -232,7 +232,7 @@ lcm_export_dlg : dialog {
       : edit_box { key = "xlsx_path"; edit_width = 52; }
       : button { key = "browse"; label = "Обзор..."; }
     }
-    : text { label = "Файла нет — создадим. Блок добавится справа от готовых."; }
+    : text { label = "Выберите существующую книгу .xlsx — блок встанет справа от готовых."; }
     : row {
       : button { key = "accept"; label = "ОК"; is_default = true; }
       : button { key = "cancel"; label = "Отмена"; is_cancel = true; }
