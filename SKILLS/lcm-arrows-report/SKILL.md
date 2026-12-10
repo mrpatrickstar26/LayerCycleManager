@@ -60,7 +60,7 @@ cycle=<номер цикла для шапки>
 ```powershell
 py -3 tools\lcm_cycle.py all
 py -3 tools\lcm_cycle.py all --show-config     # что прочитано, без AutoCAD
-py -3 tools\lcm_cycle.py all --dry-run         # только отчёт, без отрисовки
+py -3 tools\lcm_cycle.py all --dry-run         # только отчёт по отрисовке: таблица и Excel не трогаются
 ```
 
 | Ключ файла | Смысл | По умолчанию |
@@ -86,7 +86,7 @@ py -3 tools\lcm_cycle.py all --dry-run         # только отчёт, без
 | `draw` | сопоставить и нарисовать; `--dry-run` — только отчёт, `--force` — перерисовать |
 | `table` | удалить старую и построить новую ведомость `LCMDEV` |
 | `xlsx` | блок в книге Excel одной командой `LCMEXPORTBAK` (`excel` или `--excel путь`); `--cycle` не нужен |
-| `all` | `draw` → `table` → `xlsx`; при сбое шага следующие не выполняются |
+| `all` | `draw` → `table` → `xlsx`; при сбое шага следующие не выполняются; `--dry-run` — только отчёт по отрисовке, таблица и Excel не изменяются |
 
 Внутри: проверка слоёв, отказ при занятом слое B (без `--force`), `undo mark`/`undo back` при расхождении числа стрелок, восстановление `SCALE`/`TEXT_HEIGHT`/`BY_LAYER`/`ACI`, сверка `LINE`/`TEXT`/`SOLID` с числом пар, резервная копия книги Excel и проверка блоков после записи.
 

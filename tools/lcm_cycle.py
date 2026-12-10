@@ -643,6 +643,14 @@ def phase_xlsx(args) -> int:
 
 
 def phase_all(args) -> int:
+    if getattr(args, "dry_run", False):
+        # --dry-run: только отчёт по отрисовке, таблица и Excel не трогаются
+        print("\n=== отрисовка ===")
+        code = phase_draw(args)
+        if code == 0:
+            print("\nрежим --dry-run: остановлено после отчёта; "
+                  "ведомость и Excel не изменялись")
+        return code
     steps = [("отрисовка", phase_draw), ("ведомость", phase_table), ("Excel", phase_xlsx)]
     for title, step in steps:
         print(f"\n=== {title} ===")
@@ -701,7 +709,8 @@ def build_parser() -> argparse.ArgumentParser:
     allp.add_argument("--by-layer", type=float, default=None, dest="by_layer",
                       help="1 — цвет по слою, 0 — ACI из настроек")
     allp.add_argument("--force", action="store_true", default=None)
-    allp.add_argument("--dry-run", action="store_true", dest="dry_run")
+    allp.add_argument("--dry-run", action="store_true", dest="dry_run",
+                      help="только отчёт по отрисовке; таблица и Excel не трогаются")
     allp.add_argument("--keep-temp", action="store_true", dest="keep_temp")
     allp.add_argument("--excel", default=None,
                       help="книга Excel (обязательна, если не задана в настройках)")
