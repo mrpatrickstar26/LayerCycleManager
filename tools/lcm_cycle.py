@@ -590,10 +590,7 @@ def python_with_openpyxl() -> str | None:
 
 
 def phase_xlsx(args) -> int:
-    python = python_with_openpyxl()
-    if python is None:
-        print("СТОП: не найден Python с openpyxl (задайте LCM_PYTHON).")
-        return 1
+    """Экспорт ведомости в Excel одной командой LISP (LCMEXPORTBAK)."""
     if not getattr(args, "excel", None):
         print("СТОП: не указана книга Excel: добавьте excel=<файл.xlsx> "
               "в настройки или передайте --excel.")
@@ -602,75 +599,46 @@ def phase_xlsx(args) -> int:
     if not book.is_file():
         print(f"СТОП: нет файла Excel: {book}")
         return 1
+    if getattr(args, "cycle", None) is not None:
+        print("замечание: номер цикла и дата берутся из таблицы чертежа, --cycle не используется")
 
-    TEMP.mkdir(parents=True, exist_ok=True)
-    cells = TEMP / "tbl_cells.txt"
-    cells_lisp = str(cells).replace("\\", "/")
-    expression = (
-        f'(setq e (ssname (ssget "_X" (list (cons 0 "ACAD_TABLE"))) 0)'
-        " o (vlax-ename->vla-object e)"
-        f' f (open "{cells_lisp}" "w") r 0)'
-        "(repeat (vla-get-Rows o) (setq c 0)"
-        ' (repeat 4 (write-line (strcat (itoa r) ";" (itoa c) ";"'
-        " (vla-GetText o r c)) f) (setq c (1+ c)))"
-        "(setq r (1+ r)))"
-        '(close f) (list r "ok")'
-    )
-    code, out = eval_lisp(expression)
-    if code != 0 or "ok" not in out:
-        print(f"СТОП: не удалось выгрузить ячейки таблицы: {out}")
-        return 1
-    if not cells.is_file():
-        print(f"СТОП: LISP не создал файл ячеек {cells}")
-        return 1
-
-    json_path = REPORTS / "_table_cells.json"
-    result = subprocess.run(
-        [python, str(TOOLS / "lcm_cells_to_json.py"), str(cells), str(json_path)],
-        capture_output=True,
-    )
-    if result.returncode != 0:
-        print(f"СТОП: ячейки не разобраны: {decode(result.stderr or result.stdout)}")
-        return 1
-    print(decode(result.stdout).strip())
-
+    REPORTS.mkdir(exist_ok=True)
     stamp = time.strftime("%Y%m%d_%H%M%S")
     backup = REPORTS / ("_backup_" + book.stem + "_" + stamp + ".xlsx")
-    REPORTS.mkdir(exist_ok=True)
-    shutil.copy2(book, backup)
-    print(f"резервная копия: {backup.name}")
 
-    args_xlsx = [python, str(TOOLS / "lcm_table_to_xlsx.py"), str(book),
-                 str(json_path)]
-    cycle = getattr(args, "cycle", None)
-    if cycle is not None:
-        args_xlsx += ["--cycle", str(cycle)]
-    result = subprocess.run(args_xlsx, capture_output=True)
-    if result.returncode != 0:
-        print(f"СТОП: Excel не заполнен: {decode(result.stderr or result.stdout)}")
-        return 1
-    print(decode(result.stdout).strip())
+    TEMP.mkdir(parents=True, exist_ok=True)
+    script = TEMP / "xlsx_export.lsp"
+    result = TEMP / "xlsx_result.txt"
+    module = ROOT / "lcm_excel.lsp"
 
-    verify = TEMP / "verify_xlsx.py"
-    verify.write_text(
-        "import json, sys, openpyxl\n"
-        "from openpyxl.utils import get_column_letter\n"
-        "ws = openpyxl.load_workbook(sys.argv[1]).active\n"
-        "blocks = []\n"
-        "for col in range(5, ws.max_column + 1, 4):\n"
-        "    filled = sum(1 for row in range(4, ws.max_row + 1)\n"
-        "                 if isinstance(ws.cell(row, col + 1).value, (int, float)))\n"
-        "    blocks.append([get_column_letter(col), filled])\n"
-        "print(json.dumps({'dimensions': ws.dimensions, 'blocks': blocks},"
-        " ensure_ascii=False))\n",
-        encoding="utf-8",
+    def fwd(path: Path) -> str:
+        return str(path.resolve()).replace("\\", "/")
+
+    code = (
+        "(progn\n"
+        f'  (load "{fwd(module)}")\n'
+        f'  (setq lcm:res (c:LCMEXPORTBAK "{fwd(book)}" "{fwd(backup)}"))\n'
+        f'  (setq lcm:f (open "{fwd(result)}" "w"))\n'
+        '  (write-line (if lcm:res lcm:res "ERR нет ответа от LCMEXPORTBAK") lcm:f)\n'
+        "  (close lcm:f)\n"
+        "  (princ))\n"
     )
-    result = subprocess.run([python, str(verify), str(book)], capture_output=True)
-    if result.returncode != 0:
-        print(f"предупреждение: проверить Excel не удалось: "
-              f"{decode(result.stderr or result.stdout)}")
-        return 0
-    print("Excel: " + decode(result.stdout).strip())
+    # файл для AutoCAD — ANSI (cp1251): пути с кириллицей иначе ломаются
+    script.write_bytes(code.encode("cp1251"))
+    if result.exists():
+        result.unlink()
+
+    rc, out, err = run_bridge("load", str(script))
+    if not result.is_file():
+        print(f"СТОП: LISP-экспорт не оставил ответа: {err or out}")
+        return 1
+    answer = result.read_text(encoding="cp1251", errors="replace").strip()
+    print("ответ LISP: " + answer)
+    if not answer.startswith("OK"):
+        print("СТОП: Excel не заполнен.")
+        return 1
+    print(f"резервная копия: {backup.name}")
+    print("Excel: " + answer[len("OK "):])
     return 0
 
 
