@@ -560,5 +560,61 @@
   (princ)
 )
 
+;;; ------------------------------------------------------------------ без диалога
+;;; ƒл€ агента и скриптов: путь передаЄтс€ аргументом, окно не открываетс€.
+;;;   (c:LCMEXPORTFILE "C:/путь/книга.xlsx")                          Ч экспорт
+;;;   (c:LCMEXPORTBAK "C:/путь/книга.xlsx" "C:/путь/бэкап.xlsx")      Ч с копией книги
+;;; ¬озвращают строку: "OK <диапазон> rows=<n> matched=<m>" либо "ERR <текст>".
+(defun lcm:xl-export-file (path backup / tbl data res)
+  (cond
+    ((not path) (setq res "ERR путь не задан"))
+    (T
+      (setq path (lcm:xl-normalize-path path))
+      (cond
+        ((not (findfile path)) (setq res (strcat "ERR файл не найден: " path)))
+        (T
+          (if (and backup (/= backup ""))
+            (progn
+              (if (findfile backup) (vl-file-delete backup))
+              (if (not (vl-file-copy path backup))
+                (lcm:xl-msg (strcat "не удалось сделать копию: " backup))
+              )
+            )
+          )
+          (setq tbl (lcm:xl-table-pick))
+          (cond
+            ((not tbl) (setq res "ERR ведомость не найдена на слое LCM_¬≈ƒќћќ—“№"))
+            (T
+              (setq data (lcm:xl-read-table tbl))
+              (cond
+                ((not data) (setq res "ERR в ведомости нет строк"))
+                (T
+                  (setq r (lcm:xl-export path data))
+                  (if r
+                    (setq res (strcat "OK " (car r)
+                                      " rows=" (itoa (nth 2 r))
+                                      " matched=" (itoa (nth 3 r))))
+                    (setq res "ERR экспорт не выполнен")
+                  )
+                )
+              )
+            )
+          )
+        )
+      )
+    )
+  )
+  (lcm:xl-msg res)
+  res
+)
+
+(defun c:LCMEXPORTFILE (path)
+  (lcm:xl-export-file path "")
+)
+
+(defun c:LCMEXPORTBAK (path backup)
+  (lcm:xl-export-file path backup)
+)
+
 (princ "\nLCM: модуль экспорта в Excel загружен (LCMEXPORT)")
 (princ)
