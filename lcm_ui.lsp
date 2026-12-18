@@ -960,6 +960,27 @@
 )
 
 
+;;; Есть ли в списке пара от той же самой точки A.
+;;; Для пар по координатам сравниваем handle (одно имя может быть у двух
+;;; точек), для старых пар без handle — как раньше, по имени.
+(defun lcm:ui-map-has-point (maps m / from handle found)
+  (setq from (cdr (assoc 'from m)))
+  (setq handle (cdr (assoc 'from-handle m)))
+  (setq found nil)
+  (foreach x maps
+    (if (and (not found)
+             (if (and handle (cdr (assoc 'from-handle x)))
+               (= handle (cdr (assoc 'from-handle x)))
+               (= from (cdr (assoc 'from x)))
+             )
+        )
+      (setq found T)
+    )
+  )
+  found
+)
+
+
 ;;; Добавить найденные пары в список диалога.
 ;;; Существующие пары сохраняются; строки <not found> заменяются
 ;;; найденной парой; новые пары добавляются в конец.
@@ -985,7 +1006,7 @@
 
   (foreach m mappings
     (setq from (cdr (assoc 'from m)))
-    (if (not (lcm:ui-map-has-from from result))
+    (if (not (lcm:ui-map-has-point result m))
       (setq result (append result (list m)))
     )
   )
@@ -1048,7 +1069,7 @@
 (defun lcm:ui-geo-fill
   (
     /
-    layer-zero layer-last r-in r-use match mappings review used-from used-to before added m to
+    layer-zero layer-last r-in r-use match mappings review used-from used-to used-h-from used-h-to before added m to
   )
 
   (setq layer-zero (lcm:ui-get-popup-value "layer_zero" lcm:layers))
@@ -1080,21 +1101,32 @@
      (prompt (strcat "\nLCM: поиск пар по координатам в радиусе "
                      (rtos r-use 2 2) " единиц..."))
 
-     ;; уже занятые точки в списке - исключаем из поиска
+     ;; уже занятые точки в списке - исключаем из поиска.
+     ;; Для пар по координатам исключаем именно их точку по handle:
+     ;; одно имя может быть у двух разных точек.
      (setq used-from '())
      (setq used-to '())
+     (setq used-h-from '())
+     (setq used-h-to '())
      (foreach m lcm:maps
        (setq to (cdr (assoc 'to m)))
        (if (/= to lcm:placeholder)
          (progn
-           (setq used-from (cons (cdr (assoc 'from m)) used-from))
-           (setq used-to (cons to used-to))
+           (if (assoc 'from-handle m)
+             (setq used-h-from (cons (cdr (assoc 'from-handle m)) used-h-from))
+             (setq used-from (cons (cdr (assoc 'from m)) used-from))
+           )
+           (if (assoc 'to-handle m)
+             (setq used-h-to (cons (cdr (assoc 'to-handle m)) used-h-to))
+             (setq used-to (cons to used-to))
+           )
          )
        )
      )
 
      (setq match
-       (lcm:geo-match-radius-layer layer-zero layer-last r-use used-from used-to))
+       (lcm:geo-match-radius-layer
+         layer-zero layer-last r-use used-from used-to used-h-from used-h-to))
      (setq mappings (nth 0 match))
      (setq review (nth 1 match))
 

@@ -452,12 +452,19 @@
           (cdr (assoc 'to mapping))
         )
 
+        ;; Coordinate pairs carry the exact point: labels may repeat.
         (setq start-pt
-          (cdr (assoc from-name points-zero))
+          (if (assoc 'from-pt mapping)
+            (cdr (assoc 'from-pt mapping))
+            (cdr (assoc from-name points-zero))
+          )
         )
 
         (setq end-pt
-          (cdr (assoc to-name points-last))
+          (if (assoc 'to-pt mapping)
+            (cdr (assoc 'to-pt mapping))
+            (cdr (assoc to-name points-last))
+          )
         )
 
         (if (and start-pt end-pt)

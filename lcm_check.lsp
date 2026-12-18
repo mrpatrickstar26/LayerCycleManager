@@ -103,6 +103,22 @@
 ;;; Запись: (from to расстояние ожидаемая_длина найденная_длина статус)
 ;;; ------------------------------------------------------------
 
+;;; Точка из списка pts по mapping: для пар по координатам — по handle
+;;; (имя может повторяться), для старых пар по именам — по имени.
+(defun lcm:check-mapping-point (pts m side / h)
+  (setq h
+    (if (= side 'a)
+      (cdr (assoc 'from-handle m))
+      (cdr (assoc 'to-handle m))
+    )
+  )
+  (if h
+    (car (vl-member-if (function (lambda (p) (= (nth 3 p) h))) pts))
+    (lcm:geo-find (cdr (assoc (if (= side 'a) 'from 'to) m)) pts)
+  )
+)
+
+
 (defun lcm:check-lengths
   (layer-a layer-b mappings scale / pts-a pts-b texts out m from to pa pb d expect
    tipx tipy found status)
@@ -114,8 +130,8 @@
   (foreach m mappings
     (setq from (cdr (assoc 'from m)))
     (setq to (cdr (assoc 'to m)))
-    (setq pa (lcm:geo-find from pts-a))
-    (setq pb (lcm:geo-find to pts-b))
+    (setq pa (lcm:check-mapping-point pts-a m 'a))
+    (setq pb (lcm:check-mapping-point pts-b m 'b))
 
     (if (and pa pb)
       (progn
@@ -179,10 +195,10 @@
 
       (setq mi (nth i mappings))
       (setq mj (nth j mappings))
-      (setq a1 (lcm:geo-find (cdr (assoc 'from mi)) pts-a))
-      (setq a2 (lcm:geo-find (cdr (assoc 'to mi)) pts-b))
-      (setq b1 (lcm:geo-find (cdr (assoc 'from mj)) pts-a))
-      (setq b2 (lcm:geo-find (cdr (assoc 'to mj)) pts-b))
+      (setq a1 (lcm:check-mapping-point pts-a mi 'a))
+      (setq a2 (lcm:check-mapping-point pts-b mi 'b))
+      (setq b1 (lcm:check-mapping-point pts-a mj 'a))
+      (setq b2 (lcm:check-mapping-point pts-b mj 'b))
 
       (if (and a1 a2 b1 b2
                (lcm:check-cross

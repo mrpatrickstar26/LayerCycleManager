@@ -499,10 +499,67 @@
 ;;; При простом правиле "спорных" пар нет, review всегда пуст.
 ;;; ------------------------------------------------------------
 
+;;; Пары по радиусу для самих точек (geo-points: name x y handle).
+;;; Ключ точки здесь — handle, а не имя: две точки с одной подписью
+;;; считаются разными точками. Результат: список (dist point-a point-b),
+;;; отсортированный по возрастанию расстояния.
+
+(defun lcm:geo-radius-points (pts-a pts-b r / cands out used-a used-b p q d)
+  (setq cands '())
+
+  (foreach p pts-a
+    (foreach q pts-b
+      (setq d
+        (distance
+          (list (nth 1 p) (nth 2 p))
+          (list (nth 1 q) (nth 2 q))
+        )
+      )
+      (if (<= d r)
+        (setq cands (cons (list d p q) cands))
+      )
+    )
+  )
+
+  (setq cands
+    (vl-sort cands (function (lambda (x y) (< (car x) (car y))))))
+
+  (setq out '())
+  (setq used-a '())
+  (setq used-b '())
+
+  (foreach item cands
+    (if (and (not (member (nth 3 (nth 1 item)) used-a))
+             (not (member (nth 3 (nth 2 item)) used-b)))
+      (progn
+        (setq used-a (cons (nth 3 (nth 1 item)) used-a))
+        (setq used-b (cons (nth 3 (nth 2 item)) used-b))
+        (setq out (cons item out))
+      )
+    )
+  )
+
+  (reverse out)
+)
+
+
+;;; ------------------------------------------------------------
+;;; Сопоставление двух слоёв по координатам.
+;;; Возвращает ту же структуру, что lcm:geo-match:
+;;;   (mappings review unmatched-a unmatched-b details r-use)
+;;; В поиске участвуют ВСЕ точки слоёв: подпись/имя для пары не важно,
+;;; точка определяется handle. Повторяющиеся подписи больше не исключают
+;;; точки из поиска.
+;;; excl-a/excl-b — имена уже занятых точек (пары по именам/вручную);
+;;; excl-ha/excl-hb — handle уже занятых точек (пары по координатам).
+;;; В каждом mapping есть from-handle/to-handle и from-pt/to-pt, чтобы
+;;; lcm:run рисовал по самой точке, а не по её имени.
+;;; ------------------------------------------------------------
+
 (defun lcm:geo-match-radius-layer
-  (layer-a layer-b r excl-a excl-b / scan-a scan-b pts-a pts-b counts-a counts-b
-   uniq-a uniq-b r-use res item mappings details used-a used-b
-   unmatched-a unmatched-b p)
+  (layer-a layer-b r excl-a excl-b excl-ha excl-hb /
+   scan-a scan-b pts-a pts-b r-use res item pa pb d mappings details
+   used-a used-b unmatched-a unmatched-b p)
   (setq r-use (if (and r (> r 0.0)) r lcm:geo-default-radius))
 
   (setq scan-a (lcm:diag-scan-layer layer-a))
@@ -510,20 +567,21 @@
   (setq pts-a (lcm:geo-points (nth 2 scan-a)))
   (setq pts-b (lcm:geo-points (nth 2 scan-b)))
 
-  (setq counts-a (lcm:geo-name-counts pts-a))
-  (setq counts-b (lcm:geo-name-counts pts-b))
-  (setq uniq-a (lcm:geo-unique pts-a counts-a))
-  (setq uniq-b (lcm:geo-unique pts-b counts-b))
-
-  ;; уже занятые точки (пары по именам, ручные) в поиске не участвуют
+  ;; уже занятые точки в поиске не участвуют
   (if excl-a
-    (setq uniq-a
-      (vl-remove-if (function (lambda (p) (member (car p) excl-a))) uniq-a)))
+    (setq pts-a
+      (vl-remove-if (function (lambda (p) (member (car p) excl-a))) pts-a)))
   (if excl-b
-    (setq uniq-b
-      (vl-remove-if (function (lambda (p) (member (car p) excl-b))) uniq-b)))
+    (setq pts-b
+      (vl-remove-if (function (lambda (p) (member (car p) excl-b))) pts-b)))
+  (if excl-ha
+    (setq pts-a
+      (vl-remove-if (function (lambda (p) (member (nth 3 p) excl-ha))) pts-a)))
+  (if excl-hb
+    (setq pts-b
+      (vl-remove-if (function (lambda (p) (member (nth 3 p) excl-hb))) pts-b)))
 
-  (setq res (lcm:geo-radius-pairs uniq-a uniq-b r-use))
+  (setq res (lcm:geo-radius-points pts-a pts-b r-use))
 
   (setq mappings '())
   (setq details '())
@@ -531,26 +589,40 @@
   (setq used-b '())
 
   (foreach item res
+    (setq pa (nth 1 item))
+    (setq pb (nth 2 item))
+    (setq d (car item))
     (setq mappings
       (append mappings
-        (list (list (cons 'from (nth 1 item)) (cons 'to (nth 2 item))))))
+        (list
+          (list
+            (cons 'from (car pa))
+            (cons 'to (car pb))
+            (cons 'from-handle (nth 3 pa))
+            (cons 'to-handle (nth 3 pb))
+            (cons 'from-pt (list (nth 1 pa) (nth 2 pa)))
+            (cons 'to-pt (list (nth 1 pb) (nth 2 pb)))
+          )
+        )
+      )
+    )
     (setq details
       (append details
-        (list (list (nth 1 item) (nth 2 item) (car item) "коорд."))))
-    (setq used-a (cons (nth 1 item) used-a))
-    (setq used-b (cons (nth 2 item) used-b))
+        (list (list (car pa) (car pb) d "коорд."))))
+    (setq used-a (cons (nth 3 pa) used-a))
+    (setq used-b (cons (nth 3 pb) used-b))
   )
 
   (setq unmatched-a '())
-  (foreach p uniq-a
-    (if (not (member (car p) used-a))
+  (foreach p pts-a
+    (if (not (member (nth 3 p) used-a))
       (setq unmatched-a (cons (car p) unmatched-a))
     )
   )
 
   (setq unmatched-b '())
-  (foreach p uniq-b
-    (if (not (member (car p) used-b))
+  (foreach p pts-b
+    (if (not (member (nth 3 p) used-b))
       (setq unmatched-b (cons (car p) unmatched-b))
     )
   )
@@ -685,7 +757,7 @@
     (progn
       (prompt (strcat "\nLCM: сопоставление слоёв '" layer-a "' и '" layer-b "'..."))
 
-      (setq match (lcm:geo-match-radius-layer layer-a layer-b r-max nil nil))
+      (setq match (lcm:geo-match-radius-layer layer-a layer-b r-max nil nil nil nil))
       (setq mappings (nth 0 match))
       (setq review (nth 1 match))
       (setq unmatched-a (nth 2 match))

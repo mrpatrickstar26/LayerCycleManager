@@ -15,3 +15,4 @@
 | [08-memory-hygiene.md](08-memory-hygiene.md) | lint памяти и хронология событий | 05.11.2026 |
 | [09-precommit-checks.md](09-precommit-checks.md) | проверки перед коммитом: `check_all.py`, git-хук, политика CRLF | 08.11.2026 |
 | [10-export-to-excel.md](10-export-to-excel.md) | кнопка экспорта ведомости в Excel: ActiveX, шаблон, грабли | 08.12.2026 |
+| [11-all-points-by-coordinate.md](11-all-points-by-coordinate.md) | координатный поиск по всем точкам A, без фильтра дубликатов имён | 18.12.2026 |
