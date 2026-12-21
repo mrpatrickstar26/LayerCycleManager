@@ -171,7 +171,7 @@
 ;;; ------------------------------------------------------------
 
 (defun lcm:dev-table-draw
-  (layer-b rows pts-a / acad doc ms th rh cw ins bb tbl i row p rec dx dy d r)
+  (layer-b rows pts-a ins / acad doc ms th rh cw tbl i row p rec dx dy d r)
   (setq th (lcm:dev-text-height))
   (setq rh (lcm:dev-row-height))
   (setq cw (lcm:dev-col-width))
@@ -180,9 +180,6 @@
   (setq acad (vlax-get-acad-object))
   (setq doc  (vla-get-ActiveDocument acad))
   (setq ms   (vla-get-ModelSpace doc))
-
-  (setq bb (lcm:dev-bbox pts-a))
-  (setq ins (list (+ (nth 2 bb) (* 6.0 th)) (nth 3 bb) 0.0))
 
   (lcm:ensure-layer "LCM_¬≈ƒќћќ—“№")
   (setq tbl (vla-AddTable ms (lcm:pt3 ins) (+ 3 (length pts-a)) 4 rh cw))
@@ -262,30 +259,69 @@
   )
 )
 
-(defun lcm:dev-table (layer-a layer-b radius / pts-a pts-b rows res)
+;;; ќставить только точки, дл€ которых есть строка ведомости (стрелка).
+(defun lcm:dev-points-for-rows (pts rows / out p r hit)
+  (setq out '())
+  (foreach p pts
+    (setq hit nil)
+    (foreach r rows
+      (if (and (null hit) (= (nth 4 r) (nth 3 p)))
+        (setq hit T)
+      )
+    )
+    (if hit (setq out (cons p out)))
+  )
+  (reverse out)
+)
+
+;;; ¬едомость в указанной точке ins (мировые координаты, левый верхний угол).
+;;; ins = nil Ч автоматически справа от габаритов всех точек сло€ A.
+;;; ¬ таблицу попадают только точки, дл€ которых найдена стрелка.
+(defun lcm:dev-table-at (layer-a layer-b ins / pts-a pts-total pts-b rows bb res)
   (setq pts-a (lcm:dev-points layer-a))
   (setq pts-b (lcm:get-points-with-names layer-b))
 
   (cond
     ((null pts-a) (princ (strcat "\nLCM: на слое нет точек: " layer-a)) nil)
     (T
-     ;; 1) отклонени€ по нарисованным стрелкам
+     ;; только нарисованные стрелки; fallback по радиусу отключЄн
      (setq rows (lcm:dev-from-arrows layer-a layer-b pts-a (lcm:dev-tolerance)))
-     ;; 2) если стрелок нет Ч подбор в радиусе
-     (if (null rows)
-       (setq rows (lcm:dev-from-radius layer-b pts-a pts-b (lcm:dev-radius radius)))
+     (setq pts-total (length pts-a))
+
+     ;; автоматическое место Ч только если точка не указана
+     (if (null ins)
+       (progn
+         (setq bb (lcm:dev-bbox pts-a))
+         (setq ins
+           (list
+             (+ (nth 2 bb) (* 6.0 (lcm:dev-text-height)))
+             (nth 3 bb)
+             0.0
+           )
+         )
+       )
      )
-     (setq res (lcm:dev-table-draw layer-b rows pts-a))
-     (list (length rows) (length pts-a) (cadr res))
+
+     ;; в таблицу Ч только точки, дл€ которых найдена стрелка
+     (setq pts-a (lcm:dev-points-for-rows pts-a rows))
+
+     (setq res (lcm:dev-table-draw layer-b rows pts-a ins))
+     (list (length rows) pts-total (cadr res))
     )
   )
 )
+
+;;; —овместима€ обЄртка: без выбора точки таблица становитс€ автоматически.
+(defun lcm:dev-table (layer-a layer-b radius)
+  (lcm:dev-table-at layer-a layer-b nil)
+)
+
 
 ;;; ------------------------------------------------------------
 ;;;  оманда LCMDEV
 ;;; ------------------------------------------------------------
 
-(defun c:LCMDEV ( / a b res)
+(defun c:LCMDEV ( / a b res pt)
   (setq a (lcm:config-get "LAYER_ZERO"))
   (setq b (lcm:config-get "LAYER_LAST"))
   (if (or (null a) (= a ""))
@@ -295,7 +331,10 @@
       (setq b (getstring T "\nLCM: слой последнего цикла (Enter Ч отмена): "))))
   (if (and a (/= a "") b (/= b ""))
     (progn
-      (setq res (lcm:dev-table a b nil))
+      (setq pt
+        (getpoint "\nLCM: укажите левый верхний угол таблицы (Enter Ч автоматически): "))
+      (if pt (setq pt (trans pt 1 0)))
+      (setq res (lcm:dev-table-at a b nil pt))
       (if res
         (princ (strcat "\nLCM: ведомость готова, отклонений: " (itoa (car res))
                        ", марок: " (itoa (cadr res))))

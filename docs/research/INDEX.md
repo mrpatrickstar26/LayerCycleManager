@@ -17,3 +17,4 @@
 | [10-export-to-excel.md](10-export-to-excel.md) | кнопка экспорта ведомости в Excel: ActiveX, шаблон, грабли | 08.12.2026 |
 | [11-all-points-by-coordinate.md](11-all-points-by-coordinate.md) | координатный поиск по всем точкам A, без фильтра дубликатов имён | 18.12.2026 |
 | [12-dev-table-labels.md](12-dev-table-labels.md) | ведомость по всем точкам A (handle) и имена по центру рамки текста | 21.12.2026 |
+| [13-dev-table-arrows-only.md](13-dev-table-arrows-only.md) | ведомость только по стрелкам, место вставки курсором, fallback отключён | 21.12.2026 |
