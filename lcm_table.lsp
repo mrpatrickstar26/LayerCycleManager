@@ -334,7 +334,7 @@
       (setq pt
         (getpoint "\nLCM: укажите левый верхний угол таблицы (Enter — автоматически): "))
       (if pt (setq pt (trans pt 1 0)))
-      (setq res (lcm:dev-table-at a b nil pt))
+      (setq res (lcm:dev-table-at a b pt))
       (if res
         (princ (strcat "\nLCM: ведомость готова, отклонений: " (itoa (car res))
                        ", марок: " (itoa (cadr res))))
