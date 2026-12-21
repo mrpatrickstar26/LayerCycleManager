@@ -79,6 +79,29 @@
 
 
 ;;; ------------------------------------------------------------
+;;; Center of a text's bounding box: the visible label position.
+;;; ------------------------------------------------------------
+
+(defun lcm:text-box-center (obj / bb mn mx p1 p2)
+  (setq bb (vl-catch-all-apply 'vla-getboundingbox (list obj 'mn 'mx)))
+  (if (not (vl-catch-all-error-p bb))
+    (progn
+      (setq p1 (lcm:coords->xy mn)
+            p2 (lcm:coords->xy mx))
+      (if (and p1 p2)
+        (list
+          (/ (+ (car p1) (car p2)) 2.0)
+          (/ (+ (cadr p1) (cadr p2)) 2.0)
+        )
+        (lcm:get-object-coords obj)
+      )
+    )
+    (lcm:get-object-coords obj)
+  )
+)
+
+
+;;; ------------------------------------------------------------
 ;;; Get coordinates from object
 ;;; Tries Coordinates first, then InsertionPoint
 ;;; ------------------------------------------------------------
@@ -290,9 +313,8 @@
     acad doc ms
     points texts
     obj layer obj-name
-    pt handle txt ins
-    best-text best-dist d
-    name pairs
+    pt handle txt ins d
+    name pairs cands used-p used-t assigned by-point hit
   )
 
   (setq acad (vlax-get-acad-object))
@@ -379,7 +401,7 @@
 
                    (if (/= txt "")
                      (progn
-                       (setq ins (lcm:get-object-coords obj))
+                       (setq ins (lcm:text-box-center obj))
 
                        (if ins
                          (setq texts
@@ -388,6 +410,7 @@
                                txt
                                (car ins)
                                (cadr ins)
+                               (lcm:get-object-handle obj)
                              )
                              texts
                            )
@@ -411,54 +434,75 @@
   ;; Match each point with nearest text
   ;; ------------------------------------------------------------
 
-  (setq pairs '())
-
+  ;; One label belongs to one point. Assign the nearest point-label pairs
+  ;; first; otherwise two close points get one name and the name-keyed list
+  ;; loses one of them (the "72" arrow disappeared from the table).
+  (setq cands '())
   (foreach p points
-
-    (setq best-text nil)
-    (setq best-dist lcm:text-search-radius)
-
     (foreach tx texts
-
       (setq d
         (distance
-          (list
-            (nth 0 p)
-            (nth 1 p)
-          )
-          (list
-            (nth 1 tx)
-            (nth 2 tx)
-          )
+          (list (nth 0 p) (nth 1 p))
+          (list (nth 1 tx) (nth 2 tx))
         )
       )
-
-      (if (< d best-dist)
-        (progn
-          (setq best-dist d)
-          (setq best-text (nth 0 tx))
+      (if (< d lcm:text-search-radius)
+        (setq cands
+          (cons (list d (nth 2 p) (nth 3 tx) (nth 0 tx)) cands)
         )
       )
     )
+  )
 
-    (if best-text
-      (setq name best-text)
-      (setq name
-        (strcat
-          lcm:unnamed-point-prefix
-          (nth 2 p)
+  (setq cands
+    (vl-sort cands
+      (function
+        (lambda (a b)
+          (cond
+            ((< (car a) (car b)) T)
+            ((> (car a) (car b)) nil)
+            ((< (nth 1 a) (nth 1 b)) T)
+            ((> (nth 1 a) (nth 1 b)) nil)
+            (T (< (nth 2 a) (nth 2 b)))
+          )
         )
       )
     )
+  )
 
+  (setq used-p '())
+  (setq used-t '())
+  (setq assigned '())
+
+  (foreach c cands
+    (if (and (not (member (nth 1 c) used-p))
+             (not (member (nth 2 c) used-t)))
+      (progn
+        (setq used-p (cons (nth 1 c) used-p))
+        (setq used-t (cons (nth 2 c) used-t))
+        (setq assigned (cons c assigned))
+      )
+    )
+  )
+
+  (setq by-point
+    (mapcar (function (lambda (c) (cons (nth 1 c) c))) assigned)
+  )
+
+  (setq pairs '())
+  (foreach p points
+    (setq hit (cdr (assoc (nth 2 p) by-point)))
+    (setq name
+      (if hit
+        (nth 3 hit)
+        (strcat lcm:unnamed-point-prefix (nth 2 p))
+      )
+    )
     (setq pairs
       (lcm:add-or-replace-point
         pairs
         name
-        (list
-          (nth 0 p)
-          (nth 1 p)
-        )
+        (list (nth 0 p) (nth 1 p))
       )
     )
   )

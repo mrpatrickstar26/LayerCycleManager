@@ -115,6 +115,28 @@
 
 
 ;;; ------------------------------------------------------------
+;;; ÷ентр рамки текста Ч видимое место подписи. InsertionPoint Ч левый
+;;; нижний угол, по нему ближайша€ подпись выбираетс€ неверно.
+;;; ------------------------------------------------------------
+
+(defun lcm:diag-text-center (obj / bb mn mx p1 p2)
+  (setq bb (vl-catch-all-apply 'vla-getboundingbox (list obj 'mn 'mx)))
+  (if (not (vl-catch-all-error-p bb))
+    (progn
+      (setq p1 (lcm:diag-any->xy mn)
+            p2 (lcm:diag-any->xy mx))
+      (if (and p1 p2)
+        (list
+          (/ (+ (car p1) (car p2)) 2.0)
+          (/ (+ (cadr p1) (cadr p2)) 2.0)
+        )
+      )
+    )
+  )
+)
+
+
+;;; ------------------------------------------------------------
 ;;; Handle объекта
 ;;; ------------------------------------------------------------
 
@@ -182,9 +204,8 @@
     layer-name
     /
     acad doc ms obj layer obj-name
-    points texts pt handle txt ins
-    best-label best-dist best-handle d
-    records
+    points texts pt handle txt ins d
+    records cands used-p used-t assigned by-point hit
   )
 
   (setq acad (vlax-get-acad-object))
@@ -240,7 +261,7 @@
                (setq txt (vl-string-trim " " txt))
                (if (/= txt "")
                  (progn
-                   (setq ins (lcm:diag-coords obj))
+                   (setq ins (lcm:diag-text-center obj))
                    (if ins
                      (setq texts
                        (cons
@@ -260,15 +281,11 @@
     )
   )
 
-  ;; --- подбор ближайшей подписи дл€ каждой точки ---
-  (setq records '())
-
+  ;; --- подписи: одна подпись Ч одна точка; сначала ближайшие пары ---
+  ;; »наче две близкие точки получают одно им€; фильтр уникальных имЄн
+  ;; выбрасывает их из сопоставлени€ по именам.
+  (setq cands '())
   (foreach p points
-
-    (setq best-label nil)
-    (setq best-dist lcm:text-search-radius)
-    (setq best-handle nil)
-
     (foreach tx texts
       (setq d
         (distance
@@ -276,19 +293,57 @@
           (list (nth 1 tx) (nth 2 tx))
         )
       )
-      (if (< d best-dist)
-        (progn
-          (setq best-dist d)
-          (setq best-label (nth 0 tx))
-          (setq best-handle (nth 3 tx))
+      (if (< d lcm:text-search-radius)
+        (setq cands
+          (cons (list d (nth 0 p) (nth 3 tx) (nth 0 tx)) cands)
         )
       )
     )
+  )
 
-    (if best-label
+  (setq cands
+    (vl-sort cands
+      (function
+        (lambda (a b)
+          (cond
+            ((< (car a) (car b)) T)
+            ((> (car a) (car b)) nil)
+            ((< (nth 1 a) (nth 1 b)) T)
+            ((> (nth 1 a) (nth 1 b)) nil)
+            (T (< (nth 2 a) (nth 2 b)))
+          )
+        )
+      )
+    )
+  )
+
+  (setq used-p '())
+  (setq used-t '())
+  (setq assigned '())
+
+  (foreach c cands
+    (if (and (not (member (nth 1 c) used-p))
+             (not (member (nth 2 c) used-t)))
+      (progn
+        (setq used-p (cons (nth 1 c) used-p))
+        (setq used-t (cons (nth 2 c) used-t))
+        (setq assigned (cons c assigned))
+      )
+    )
+  )
+
+  (setq by-point
+    (mapcar (function (lambda (c) (cons (nth 1 c) c))) assigned)
+  )
+
+  (setq records '())
+  (foreach p points
+    (setq hit (cdr (assoc (nth 0 p) by-point)))
+    (if hit
       (setq records
         (cons
-          (list (nth 0 p) (nth 1 p) (nth 2 p) best-label best-dist best-handle)
+          (list (nth 0 p) (nth 1 p) (nth 2 p)
+                (nth 3 hit) (car hit) (nth 2 hit))
           records
         )
       )
@@ -296,8 +351,7 @@
         (cons
           (list (nth 0 p) (nth 1 p) (nth 2 p)
                 (strcat lcm:unnamed-point-prefix (nth 0 p))
-                nil
-                nil
+                nil nil
           )
           records
         )

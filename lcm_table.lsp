@@ -136,7 +136,8 @@
             (setq out (cons (list (car bp)
                                   (* d (/ vx len))
                                   (* d (/ vy len))
-                                  d) out))
+                                  d
+                                  (nth 3 bp)) out))
           )
         )
       )
@@ -158,7 +159,7 @@
         (setq dx (* 1000.0 (- (nth 1 pb) (nth 1 pa))))
         (setq dy (* 1000.0 (- (nth 2 pb) (nth 2 pa))))
         (setq d (* 1000.0 (car item)))
-        (setq out (cons (list (car pa) dx dy d) out))
+        (setq out (cons (list (car pa) dx dy d (nth 3 pa)) out))
       )
     )
   )
@@ -170,7 +171,7 @@
 ;;; ------------------------------------------------------------
 
 (defun lcm:dev-table-draw
-  (layer-b rows pts-a / acad doc ms th rh cw ins bb tbl i row p rec dx dy d)
+  (layer-b rows pts-a / acad doc ms th rh cw ins bb tbl i row p rec dx dy d r)
   (setq th (lcm:dev-text-height))
   (setq rh (lcm:dev-row-height))
   (setq cw (lcm:dev-col-width))
@@ -201,7 +202,12 @@
   (setq i 0)
   (foreach p pts-a
     (setq row (+ 3 i))
-    (setq rec (cdr (assoc (car p) rows)))
+    (setq rec nil)
+    (foreach r rows
+      (if (and (null rec) (= (nth 4 r) (nth 3 p)))
+        (setq rec (list (nth 1 r) (nth 2 r) (nth 3 r)))
+      )
+    )
     (vla-SetText tbl row 0 (car p))
     (if rec
       (progn
@@ -245,8 +251,19 @@
 ;;; Основная функция: (число стрелок, число марок, точка вставки)
 ;;; ------------------------------------------------------------
 
+;;; Все точки слоя A с handle: (имя x y handle).
+;;; get-points-with-names хранит только одну точку на имя, поэтому для
+;;; ведомости берём полный список из диагностического сканирования.
+(defun lcm:dev-points (layer / scan)
+  (setq scan (lcm:diag-scan-layer layer))
+  (mapcar
+    (function (lambda (r) (list (nth 3 r) (nth 1 r) (nth 2 r) (nth 0 r))))
+    (nth 2 scan)
+  )
+)
+
 (defun lcm:dev-table (layer-a layer-b radius / pts-a pts-b rows res)
-  (setq pts-a (lcm:get-points-with-names layer-a))
+  (setq pts-a (lcm:dev-points layer-a))
   (setq pts-b (lcm:get-points-with-names layer-b))
 
   (cond
